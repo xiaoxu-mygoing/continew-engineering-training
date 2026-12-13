@@ -2,6 +2,12 @@
 
 本项目包含人脸活体登录、私人资料管理、RAG 问答和 GraphRAG 图谱问答。后端在 `continew-admin`，前端在 `continew-admin-ui`。
 
+## 第二阶段统一启动
+
+Windows 本地双实例演示使用 [统一部署说明](deploy/windows/README.md)。首次先准备本机依赖并执行 `.\Team.cmd doctor`，核对仓库外的配置。日常双击 [Team.cmd](Team.cmd) 启动，访问 [本机工作台](http://127.0.0.1:29881/)，双击 [Stop-Team.cmd](Stop-Team.cmd) 停止。也可执行 `.\Team.cmd status` 查看健康状态。
+
+本模式包含 MySQL 主从、Redis、RabbitMQ、两个 Spring Boot 后端、独立向量索引服务、Neo4j 和 Nginx。两个实例均可处理图谱任务。人脸识别可选。数据目录与旧版单实例、Docker 和验收环境互相独立。下文的 Start-Team.ps1 仍用于单实例开发。
+
 ## Windows 环境
 
 安装以下依赖。主流程适用于 Windows x64，数据库也在 Windows 原生运行。

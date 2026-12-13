@@ -1,0 +1,14 @@
+{
+  "runtime": "D:/ContiNew/runtime",
+  "jdk": "D:/tools/jdk-21",
+  "python": "D:/ContiNew/venv/Scripts/python.exe",
+  "mysql": "D:/tools/mysql-8.0/bin/mysqld.exe",
+  "redis": "D:/tools/redis/redis-server.exe",
+  "erlang": "D:/tools/erlang",
+  "rabbit": "D:/tools/rabbitmq_server-4.4.1/sbin/rabbitmq-server.bat",
+  "neo4j": "D:/tools/neo4j-community-5.26.0",
+  "nginx": "D:/tools/nginx/nginx.exe",
+  "ollama": "D:/tools/ollama/ollama.exe",
+  "models": "D:/ContiNew/ollama-models",
+  "face": ""
+}
