@@ -1,4 +1,6 @@
 """Deterministic regression tests; model calls and Neo4j are tested separately."""
+import base64
+import io
 import json
 import unittest
 from unittest.mock import patch
@@ -16,6 +18,19 @@ def graph(doc_id, text):
 
 
 class GraphRegressionTests(unittest.TestCase):
+    def test_prepare_needs_explicit_publish_approval(self):
+        req = {"op": "prepare", "documentId": "demo", "version": 1, "fileName": "sample.txt",
+               "file": base64.b64encode(b"example").decode()}
+        with patch.object(worker, "triples_by_model", return_value=[]), \
+                patch.object(worker, "cypher") as write, patch("sys.stdout", new=io.StringIO()):
+            for reply in ("", "cancel\n"):
+                with patch("sys.stdin", new=io.StringIO(reply)):
+                    self.assertTrue(worker.index(req)["cancelled"])
+            write.assert_not_called()
+            with patch("sys.stdin", new=io.StringIO("publish\n")):
+                worker.index(req)
+            write.assert_called_once()
+
     def setUp(self):
         patcher = patch.object(worker, "embeddings", return_value=[[0.0] * worker.DIMENSION])
         patcher.start()

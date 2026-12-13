@@ -186,6 +186,10 @@ def index(req):
                           dst=nodes[item["object"]]["id"]))
     values = list(nodes.values())
     embed_nodes(values, edges, "src", "dst")
+    if req.get("op") == "prepare":
+        print(json.dumps({"prepared": True}), flush=True)
+        if sys.stdin.readline() != "publish\n":
+            return {"cancelled": True}
     # Replace one version atomically; readers see either the old graph or the new graph.
     cypher([
         statement("MATCH (n:TrainingEntity {documentId:$id, version:$version}) DETACH DELETE n",
@@ -403,9 +407,9 @@ def library_graph(req):
 
 if __name__ == "__main__":
     try:
-        request = json.load(sys.stdin)
+        request = json.loads(sys.stdin.readline())
         operation = request["op"]
-        result = {"index": index, "ask": ask, "graph": document_graph, "delete": delete,
+        result = {"prepare": index, "index": index, "ask": ask, "graph": document_graph, "delete": delete,
                   "library_graph": library_graph}[operation](request)
         print(json.dumps({"data": result}, ensure_ascii=False))
     except (UnicodeError, zipfile.BadZipFile, KeyError):

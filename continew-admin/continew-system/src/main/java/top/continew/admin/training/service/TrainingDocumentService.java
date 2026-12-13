@@ -150,6 +150,7 @@ public class TrainingDocumentService {
         int count = jdbc.update(
             "UPDATE training_document SET file_name = ?, file_size = ?, file_content = ?,"
                 + " index_state = ?, index_error = NULL, graph_state = ?, graph_error = NULL, build_mode = ?,"
+                + " graph_token = NULL, graph_due_at = NULL, graph_attempts = 0,"
                 + " version = version + 1, updated_at = CURRENT_TIMESTAMP" + CURRENT_DOCUMENT,
             name, file.getSize(), file.getBytes(), "graph".equals(mode) ? "disabled" : "pending",
             "rag".equals(mode) ? "disabled" : "pending", mode, tenant,
@@ -207,6 +208,8 @@ public class TrainingDocumentService {
     public void retry(String id, int version) {
         int changed = jdbc.update(
             "UPDATE training_document SET index_state = CASE WHEN build_mode = 'graph' THEN 'disabled' ELSE 'pending' END, index_error = NULL,"
+                + " graph_attempts = CASE WHEN graph_state = 'pending' THEN graph_attempts ELSE 0 END,"
+                + " graph_due_at = CASE WHEN graph_state = 'pending' THEN graph_due_at ELSE NULL END,"
                 + " graph_state = CASE WHEN build_mode = 'rag' THEN 'disabled' ELSE 'pending' END, graph_error = NULL"
                 + CURRENT_DOCUMENT,
             tenantId(), StpUtil.getLoginIdAsLong(), id, version);
