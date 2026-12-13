@@ -1,0 +1,120 @@
+x-training-image: &training-image
+  image: continew-training-rag:local
+  build:
+    context: ./continew-admin
+    dockerfile: docker/training-rag/Dockerfile
+
+x-training-env: &training-env
+  DB_USER: training
+  DB_PWD: ${DB_PWD:?}
+  TRAINING_RAG_SERVICE_KEY: ${TRAINING_RAG_SERVICE_KEY:?}
+  TRAINING_RAG_BROKER_URI: amqp://training:${TRAINING_RAG_BROKER_PASSWORD:?}@rabbitmq:5672/%2F
+
+x-training-api: &training-api
+  <<: *training-image
+  healthcheck:
+    test: ["CMD", "/opt/rag/bin/python", "/app/readiness.py", "api"]
+    interval: 10s
+    timeout: 6s
+    start_period: 60s
+    retries: 20
+  environment:
+    <<: *training-env
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    REDIS_PWD: ${REDIS_PWD:?}
+    TRAINING_RAG_ASYNC: "true"
+    TRAINING_RAG_SERVICE_URL: http://training-rag:18110
+    TRAINING_READ_REPLICA_URL: ${TRAINING_READ_REPLICA_URL:-}
+    TRAINING_READ_REPLICA_USERNAME: ${TRAINING_READ_REPLICA_USERNAME:-}
+    TRAINING_READ_REPLICA_PASSWORD: ${TRAINING_READ_REPLICA_PASSWORD:-}
+    CONTINEWSTARTER_REFRESHTOKEN_COOKIEALLOWEDORIGINS: ${CONTINEWSTARTER_REFRESHTOKEN_COOKIEALLOWEDORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:18081,http://127.0.0.1:18081}
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.4.1
+    hostname: training-rabbitmq
+    environment:
+      RABBITMQ_NODENAME: rabbit@training-rabbitmq
+      RABBITMQ_DEFAULT_USER: training
+      RABBITMQ_DEFAULT_PASS: ${TRAINING_RAG_BROKER_PASSWORD:?}
+    volumes:
+      - rag-broker-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 20s
+      retries: 20
+
+  training-api:
+    <<: *training-api
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  training-api-secondary:
+    <<: *training-api
+    profiles: ["balance"]
+
+  nginx:
+    image: nginx:stable-alpine
+    profiles: ["balance"]
+    command: ["nginx", "-p", "/var/log/nginx/", "-c", "/etc/nginx/nginx.conf", "-g", "daemon off;"]
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:18081:8081"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./continew-admin-ui/dist:/var/log/nginx/training-ui:ro
+    depends_on:
+      training-api:
+        condition: service_healthy
+      training-api-secondary:
+        condition: service_healthy
+
+  training-rag:
+    <<: *training-image
+    command: ["--training-rag-worker"]
+    healthcheck:
+      test: ["CMD", "/opt/rag/bin/python", "/app/readiness.py", "rag"]
+      interval: 10s
+      timeout: 6s
+      start_period: 30s
+      retries: 12
+    environment:
+      <<: *training-env
+      TRAINING_RAG_BIND: 0.0.0.0
+      TRAINING_RAG_DB_URL: jdbc:mysql://mysql:3306/continew_admin?allowPublicKeyRetrieval=true
+      TRAINING_RAG_HOME: /data/rag
+      TRAINING_RAG_PYTHON: /opt/rag/bin/python
+      TRAINING_RAG_WORKER: /app/training-rag/worker.py
+      TRAINING_RAG_OLLAMA_URL: ${TRAINING_RAG_OLLAMA_URL:-http://ollama:11434}
+      JAVA_TOOL_OPTIONS: -Djava.rmi.server.hostname=127.0.0.1
+    volumes:
+      - rag-index-data:/data/rag
+    ports:
+      - "127.0.0.1:18110:18110"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["model"]
+    volumes:
+      - rag-model-data:/root/.ollama
+
+volumes:
+  rag-broker-data:
+  rag-index-data:
+  rag-model-data:

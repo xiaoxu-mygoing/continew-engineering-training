@@ -1,3 +1,5 @@
+import base64
+import os
 import tempfile
 import unittest
 from contextlib import closing
@@ -79,3 +81,27 @@ class ModelMigrationTest(unittest.TestCase):
         with closing(worker.vector_db(self.path, "ro")) as db:
             self.assertIsNone(worker.has_current_vectors(db))
             self.assertEqual(db.execute("SELECT rowid FROM chunks").fetchall(), [(1,)])
+
+
+class StagedIndexTest(unittest.TestCase):
+    def test_background_build_leaves_current_index_untouched_until_publish(self):
+        req = {
+            "documentId": "11111111-1111-1111-1111-111111111111",
+            "version": 1,
+            "fileName": "lab.txt",
+            "file": base64.b64encode("LAB-07 位于 B 柜".encode()).decode(),
+            "stagingToken": "22222222-2222-2222-2222-222222222222",
+        }
+        sample = sqlite_vec.serialize_float32([1] * worker.DIMENSION)
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, {"TRAINING_RAG_HOME": directory}), \
+                patch.object(worker, "embeddings", return_value=[sample]):
+            live = worker.index_path(req)
+            live.parent.mkdir()
+            live.write_bytes(b"previous index")
+            self.assertEqual(worker.build(req), {"chunks": 1})
+            self.assertEqual(live.read_bytes(), b"previous index")
+            staged = live.with_name(f"{live.name}.{req['stagingToken']}.stage")
+            with closing(worker.vector_db(staged, "ro")) as db:
+                self.assertEqual(db.execute("SELECT text FROM passages").fetchone(),
+                                 ("LAB-07 位于 B 柜",))

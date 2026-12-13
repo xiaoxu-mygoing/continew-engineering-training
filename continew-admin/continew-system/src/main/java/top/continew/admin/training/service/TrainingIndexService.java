@@ -19,6 +19,7 @@ package top.continew.admin.training.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,17 +40,19 @@ import java.util.concurrent.TimeUnit;
 @Service
 @Slf4j
 @RequiredArgsConstructor
+@ConditionalOnProperty(name = "training.rag.async", havingValue = "false", matchIfMissing = true)
 class TrainingIndexService {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final TrainingRagWorker worker;
     private final TrainingPrivacyCleanupService cleanup;
+    private final TrainingVectorStore store;
     private final ScheduledExecutorService queue = Executors.newSingleThreadScheduledExecutor();
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
-        if (worker.configured() || cleanup.vectorsConfigured()) {
+        if (worker.configured() || store.configured()) {
             queue.scheduleWithFixedDelay(this::poll, 1, 2, TimeUnit.SECONDS);
         }
     }
@@ -64,7 +67,7 @@ class TrainingIndexService {
 
     private void poll() {
         try {
-            cleanup.purgeVectorJobs();
+            store.purge();
             if (!worker.configured()) {
                 return;
             }

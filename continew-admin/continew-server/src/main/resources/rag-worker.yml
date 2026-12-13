@@ -1,0 +1,19 @@
+server:
+  address: ${TRAINING_RAG_BIND:127.0.0.1}
+  port: ${TRAINING_RAG_PORT:18110}
+spring:
+  main:
+    banner-mode: "off"
+  application:
+    name: continew-training-rag
+  datasource:
+    url: ${TRAINING_RAG_DB_URL:jdbc:mysql://127.0.0.1:13306/continew_admin}
+    username: ${DB_USER:training}
+    password: ${DB_PWD}
+    hikari:
+      maximum-pool-size: 4
+  mvc:
+    problemdetails:
+      enabled: true
+logging:
+  config: classpath:rag-worker-logback.xml

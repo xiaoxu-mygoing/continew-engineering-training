@@ -1,0 +1,11 @@
+**
+!docker/
+!docker/training-rag/
+!docker/training-rag/Dockerfile
+!docker/training-rag/readiness.py
+!training-rag/
+!training-rag/requirements.txt
+!training-rag/worker.py
+!continew-server/
+!continew-server/target/
+!continew-server/target/continew-admin.jar

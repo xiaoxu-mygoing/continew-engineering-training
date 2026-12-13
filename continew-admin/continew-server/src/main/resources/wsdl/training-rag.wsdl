@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="urn:continew:training:rag"
+                  targetNamespace="urn:continew:training:rag">
+    <wsdl:types>
+        <xsd:schema targetNamespace="urn:continew:training:rag" elementFormDefault="qualified">
+            <xsd:element name="GetIndexJobRequest">
+                <xsd:complexType>
+                    <xsd:sequence>
+                        <xsd:element name="jobId" type="xsd:string"/>
+                    </xsd:sequence>
+                </xsd:complexType>
+            </xsd:element>
+            <xsd:element name="GetIndexJobResponse">
+                <xsd:complexType>
+                    <xsd:sequence>
+                        <xsd:element name="status" type="xsd:string"/>
+                        <xsd:element name="version" type="xsd:int" minOccurs="0"/>
+                        <xsd:element name="attempts" type="xsd:int" minOccurs="0"/>
+                        <xsd:element name="error" type="xsd:string" minOccurs="0"/>
+                    </xsd:sequence>
+                </xsd:complexType>
+            </xsd:element>
+        </xsd:schema>
+    </wsdl:types>
+    <wsdl:message name="GetIndexJobRequest">
+        <wsdl:part name="body" element="tns:GetIndexJobRequest"/>
+    </wsdl:message>
+    <wsdl:message name="GetIndexJobResponse">
+        <wsdl:part name="body" element="tns:GetIndexJobResponse"/>
+    </wsdl:message>
+    <wsdl:portType name="TrainingRagTasks">
+        <wsdl:operation name="GetIndexJob">
+            <wsdl:input message="tns:GetIndexJobRequest"/>
+            <wsdl:output message="tns:GetIndexJobResponse"/>
+        </wsdl:operation>
+    </wsdl:portType>
+    <wsdl:binding name="TrainingRagTasksSoap" type="tns:TrainingRagTasks">
+        <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+        <wsdl:operation name="GetIndexJob">
+            <soap:operation soapAction="urn:continew:training:rag:GetIndexJob"/>
+            <wsdl:input><soap:body use="literal"/></wsdl:input>
+            <wsdl:output><soap:body use="literal"/></wsdl:output>
+        </wsdl:operation>
+    </wsdl:binding>
+    <wsdl:service name="TrainingRagTasksService">
+        <wsdl:port name="TrainingRagTasksSoap" binding="tns:TrainingRagTasksSoap">
+            <soap:address location="http://localhost:18110/services"/>
+        </wsdl:port>
+    </wsdl:service>
+</wsdl:definitions>

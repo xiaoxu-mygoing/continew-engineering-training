@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.training.service.TrainingDocumentService;
 import top.continew.admin.training.service.TrainingDocumentService.DocumentInfo;
+import top.continew.admin.training.service.TrainingDocumentSummaryService.Summary;
 import top.continew.admin.training.service.TrainingQuestionService;
 import top.continew.starter.log.annotation.Log;
 
@@ -90,6 +91,19 @@ public class TrainingDocumentController {
     @GetMapping
     public List<DocumentInfo> list() {
         return service.list();
+    }
+
+    /**
+     * 获取登录用户的个人资料统计。
+     *
+     * @param response HTTP 响应
+     * @return 资料数量与占用字节数
+     * @since 4.2.0
+     */
+    @GetMapping("/summary")
+    public Summary summary(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
+        return service.summary();
     }
 
     @PostMapping

@@ -3,17 +3,26 @@
 </template>
 
 <script setup lang="ts">
-import * as echarts from 'echarts'
+import { init, use } from 'echarts/core'
+import type { EChartsType } from 'echarts/core'
+import { GraphChart } from 'echarts/charts'
+import { LegendComponent, TooltipComponent } from 'echarts/components'
+import { LabelLayout } from 'echarts/features'
+import { CanvasRenderer } from 'echarts/renderers'
 import type { GraphEdge, GraphNode } from '@/apis/training/documents'
 
 defineOptions({ name: 'GraphCanvas' })
+
 const props = withDefaults(defineProps<{ nodes: GraphNode[], edges: GraphEdge[], height?: string }>(), {
   height: '320px',
 })
+
 const emit = defineEmits<{ pick: [edge: GraphEdge] }>()
 
+use([GraphChart, LegendComponent, TooltipComponent, LabelLayout, CanvasRenderer])
+
 const host = ref<HTMLDivElement>()
-let chart: echarts.ECharts | undefined
+let chart: EChartsType | undefined
 let observer: ResizeObserver | undefined
 
 function render() {
@@ -53,7 +62,7 @@ function render() {
 
 onMounted(() => {
   if (!host.value) return
-  chart = echarts.init(host.value)
+  chart = init(host.value)
   render()
   chart.on('click', (params: any) => {
     if (params.dataType === 'edge') {

@@ -8,6 +8,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+import uuid
 import zipfile
 import urllib.error
 import urllib.request
@@ -29,7 +30,8 @@ http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def ollama(endpoint, *, timeout=100, **payload):
-    req = urllib.request.Request("http://127.0.0.1:11434/api/" + endpoint,
+    base_url = os.environ.get("TRAINING_RAG_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+    req = urllib.request.Request(base_url + "/api/" + endpoint,
                                  json.dumps(payload).encode(), {"Content-Type": "application/json"})
     try:
         with http.open(req, timeout=timeout) as resp:
@@ -135,9 +137,14 @@ def ensure_current_vectors(path):
 
 def build(req):
     path = index_path(req)
+    token = req.get("stagingToken")
+    if token is not None:
+        if str(uuid.UUID(token)) != token:
+            raise ValueError("无效的索引任务标识")
+        path = path.with_name(f"{path.name}.{token}.stage")
     rows = passages(base64.b64decode(req["file"], validate=True), req["fileName"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".building", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f"{path.name}.", suffix=".building", delete=False) as tmp:
         stage = Path(tmp.name)
     try:
         with closing(vector_db(stage)) as db, db:

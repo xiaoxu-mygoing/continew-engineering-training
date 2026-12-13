@@ -18,7 +18,6 @@ package top.continew.admin.training.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,9 +28,6 @@ import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.annotation.PreDestroy;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -51,14 +47,10 @@ public class TrainingPrivacyCleanupService {
 
     private final JdbcTemplate jdbc;
     private final FaceRecognitionService face;
+    private final TrainingDocumentSummaryService summaries;
     private final ScheduledExecutorService faceQueue = Executors.newSingleThreadScheduledExecutor();
-    @Value("${TRAINING_RAG_HOME:}")
-    private String ragHome;
 
     private record DocumentVersion(String id, int version) {
-    }
-
-    private record VectorJob(long id, String documentId, int version) {
     }
 
     private record FaceJob(long id, long tenant, long user) {
@@ -102,10 +94,13 @@ public class TrainingPrivacyCleanupService {
                 tenant, user);
             jdbc.update("INSERT INTO training_face_cleanup (tenant_id, user_id) VALUES (?, ?)",
                 tenant, user);
+            summaries.invalidateAfterCommit(tenant, user);
         }
     }
 
     void enqueueVector(String id, int version) {
+        jdbc.update("DELETE FROM training_rag_job WHERE document_id = ? AND document_version = ?",
+            id, version);
         jdbc.update("INSERT INTO training_vector_cleanup (document_id, version) VALUES (?, ?)", id,
             version);
     }
@@ -113,38 +108,6 @@ public class TrainingPrivacyCleanupService {
     void enqueueGraph(String id, int version) {
         jdbc.update("INSERT INTO training_graph_cleanup (document_id, version) VALUES (?, ?)", id,
             version);
-    }
-
-    boolean vectorsConfigured() {
-        return !ragHome.isBlank();
-    }
-
-    // Runs in the vector index writer's queue, so a late index build cannot race cleanup.
-    void purgeVectorJobs() {
-        if (!vectorsConfigured()) {
-            return;
-        }
-        var jobs = jdbc.query("SELECT id, document_id, version FROM training_vector_cleanup"
-            + " WHERE next_attempt_at <= CURRENT_TIMESTAMP ORDER BY next_attempt_at, id LIMIT 10",
-            (row, index) -> new VectorJob(row.getLong(1), row.getString(2), row.getInt(3)));
-        for (VectorJob job : jobs) {
-            try {
-                if (!job.documentId().matches("[0-9a-f-]{36}") || job.version() < 1) {
-                    throw new IOException("Invalid retired index reference");
-                }
-                Path path =
-                    Path.of(ragHome, "index", job.documentId() + "-v" + job.version() + ".sqlite3");
-                Files.deleteIfExists(path);
-                for (String suffix : List.of("-journal", "-wal", "-shm")) {
-                    Files.deleteIfExists(path.resolveSibling(path.getFileName() + suffix));
-                }
-                jdbc.update("DELETE FROM training_vector_cleanup WHERE id = ?", job.id());
-            } catch (IOException | SecurityException e) {
-                jdbc.update("UPDATE training_vector_cleanup SET next_attempt_at = ? WHERE id = ?",
-                    LocalDateTime.now().plusSeconds(15), job.id());
-                log.warn("旧版向量索引暂时无法清理，等待重试");
-            }
-        }
     }
 
     @EventListener(ApplicationReadyEvent.class)

@@ -27,8 +27,14 @@
 
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
+import { registerMap } from 'echarts/core'
 import { getAnalysisGeo as getData } from '@/apis/common/dashboard'
+import chinaMap from '@/components/Chart/china.json'
+import worldMap from '@/components/Chart/world.json'
 import { useChart } from '@/hooks'
+
+registerMap('world', worldMap)
+registerMap('china', chinaMap)
 
 const chartRef = useTemplateRef('chartRef')
 const chartData = ref([])

@@ -37,7 +37,7 @@ import java.util.concurrent.Semaphore;
 public class TrainingQuestionService {
 
     private final TrainingDocumentService documents;
-    private final TrainingRagWorker worker;
+    private final TrainingRagRemote worker;
     private final ObjectMapper mapper;
     private final Semaphore slot = new Semaphore(1);
 

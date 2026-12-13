@@ -18,11 +18,13 @@ package top.continew.admin.training.service;
 
 import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.training.service.TrainingDocumentSummaryService.Summary;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
@@ -48,6 +50,10 @@ public class TrainingDocumentService {
     private static final Set<String> EXTENSIONS = Set.of("txt", "pdf", "docx");
     private final JdbcTemplate jdbc;
     private final TrainingPrivacyCleanupService cleanup;
+    private final TrainingRagJobs indexJobs;
+    private final TrainingDocumentSummaryService summaries;
+    @Value("${training.rag.async:false}")
+    private boolean asyncIndex;
 
     String currentName(String id, int version) {
         List<String> names = jdbc.query(
@@ -81,6 +87,16 @@ public class TrainingDocumentService {
     }
 
     /**
+     * 统计当前用户的资料数量及占用字节数。
+     *
+     * @return 个人资料统计
+     * @since 4.2.0
+     */
+    public Summary summary() {
+        return summaries.get(tenantId(), StpUtil.getLoginIdAsLong());
+    }
+
+    /**
      * 新建资料，正文与元数据一起写入，初始版本为 1。
      *
      * @param mode 构建方式
@@ -94,14 +110,19 @@ public class TrainingDocumentService {
         String id = UUID.randomUUID().toString();
         validateMode(mode);
         long user = StpUtil.getLoginIdAsLong();
+        long tenant = tenantId();
         cleanup.requireActiveAccount(user);
         jdbc.update(
             "INSERT INTO training_document (id, tenant_id, owner_id, version, file_name, file_size, file_content,"
                 + " build_mode, index_state, graph_state)"
                 + " VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
-            id, tenantId(), user, name,
+            id, tenant, user, name,
             file.getSize(), file.getBytes(), mode, "graph".equals(mode) ? "disabled" : "pending",
             "rag".equals(mode) ? "disabled" : "pending");
+        if (asyncIndex && !"graph".equals(mode)) {
+            indexJobs.enqueue(id, 1);
+        }
+        summaries.invalidateAfterCommit(tenant, user);
         return id;
     }
 
@@ -118,10 +139,12 @@ public class TrainingDocumentService {
     public void replace(String id, int version, MultipartFile file, String mode)
         throws IOException {
         String name = validateFile(file);
+        long tenant = tenantId();
+        long user = StpUtil.getLoginIdAsLong();
         if (mode == null) {
             mode =
                 jdbc.queryForObject("SELECT build_mode FROM training_document" + CURRENT_DOCUMENT,
-                    String.class, tenantId(), StpUtil.getLoginIdAsLong(), id, version);
+                    String.class, tenant, user, id, version);
         }
         validateMode(mode);
         int count = jdbc.update(
@@ -129,12 +152,16 @@ public class TrainingDocumentService {
                 + " index_state = ?, index_error = NULL, graph_state = ?, graph_error = NULL, build_mode = ?,"
                 + " version = version + 1, updated_at = CURRENT_TIMESTAMP" + CURRENT_DOCUMENT,
             name, file.getSize(), file.getBytes(), "graph".equals(mode) ? "disabled" : "pending",
-            "rag".equals(mode) ? "disabled" : "pending", mode, tenantId(),
-            StpUtil.getLoginIdAsLong(), id,
+            "rag".equals(mode) ? "disabled" : "pending", mode, tenant,
+            user, id,
             version);
         requireCurrent(count);
+        if (asyncIndex && !"graph".equals(mode)) {
+            indexJobs.enqueue(id, version + 1);
+        }
         cleanup.enqueueVector(id, version);
         cleanup.enqueueGraph(id, version);
+        summaries.invalidateAfterCommit(tenant, user);
     }
 
     /**
@@ -161,10 +188,13 @@ public class TrainingDocumentService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void delete(String id, int version) {
-        requireCurrent(jdbc.update("DELETE FROM training_document" + CURRENT_DOCUMENT, tenantId(),
-            StpUtil.getLoginIdAsLong(), id, version));
+        long tenant = tenantId();
+        long user = StpUtil.getLoginIdAsLong();
+        requireCurrent(jdbc.update("DELETE FROM training_document" + CURRENT_DOCUMENT, tenant,
+            user, id, version));
         cleanup.enqueueVector(id, version);
         cleanup.enqueueGraph(id, version);
+        summaries.invalidateAfterCommit(tenant, user);
     }
 
     /**
@@ -173,13 +203,22 @@ public class TrainingDocumentService {
      * @param id 资料编号
      * @param version 文件版本
      */
+    @Transactional(rollbackFor = Exception.class)
     public void retry(String id, int version) {
-        currentName(id, version);
-        jdbc.update(
+        int changed = jdbc.update(
             "UPDATE training_document SET index_state = CASE WHEN build_mode = 'graph' THEN 'disabled' ELSE 'pending' END, index_error = NULL,"
                 + " graph_state = CASE WHEN build_mode = 'rag' THEN 'disabled' ELSE 'pending' END, graph_error = NULL"
                 + CURRENT_DOCUMENT,
             tenantId(), StpUtil.getLoginIdAsLong(), id, version);
+        requireCurrent(changed);
+        if (asyncIndex) {
+            String mode = jdbc.queryForObject("SELECT build_mode FROM training_document"
+                + CURRENT_DOCUMENT, String.class, tenantId(), StpUtil.getLoginIdAsLong(), id,
+                version);
+            if (!"graph".equals(mode)) {
+                indexJobs.enqueue(id, version);
+            }
+        }
     }
 
     private static void validateMode(String mode) {
@@ -188,7 +227,7 @@ public class TrainingDocumentService {
         }
     }
 
-    private static long tenantId() {
+    static long tenantId() {
         if (!TenantContextHolder.isTenantEnabled()) {
             return 0L;
         }

@@ -15,6 +15,11 @@ export interface TrainingDocument {
   updatedAt: string
 }
 
+export interface TrainingDocumentSummary {
+  documentCount: number
+  totalBytes: number
+}
+
 const base = '/training/documents'
 
 export interface DocumentSource {
@@ -101,6 +106,8 @@ export const retryIndex = (doc: TrainingDocument) =>
   http.post(`${base}/${doc.documentId}/index`, undefined, { params: { version: doc.version } })
 
 export const listDocuments = () => http.get<TrainingDocument[]>(base)
+
+export const fetchDocumentSummary = () => http.get<TrainingDocumentSummary>(`${base}/summary`)
 
 export function saveDocument(file: File, original?: TrainingDocument, mode?: BuildMode) {
   const form = new FormData()

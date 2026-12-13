@@ -23,6 +23,7 @@
       仅自己可见 · 支持多选 PDF、DOCX 或 TXT · 每份最多 5 MB。按选择的方式自动建立索引，替换文件沿用该文件原有方式。
       <a :href="sampleUrl" download="工程实训器材借用指南.txt">下载示例 TXT</a>
     </p>
+    <p v-if="summary && !loadFailed" class="hint">共 {{ summary.documentCount }} 份资料，占用 {{ formatFileSize(summary.totalBytes) }}</p>
     <p v-if="progress" class="hint" role="status">正在{{ progress.action }}（{{ progress.done }}/{{ progress.total }}）</p>
     <a-alert v-if="batchIssue" class="hint" type="warning" closable @close="batchIssue = undefined">
       {{ batchIssue.summary }}
@@ -95,7 +96,7 @@
     <component :is="officePreviewComponent" v-if="officePreviewComponent" ref="officePreview" />
     <DocumentQuestion v-if="questionDoc" :doc="questionDoc" @close="questionDoc = undefined" />
     <a-modal v-model:visible="graphOpen" :title="graphTitle" :width="720" :footer="false" @cancel="closeGraph">
-      <GraphCanvas :nodes="graphNodes" :edges="graphEdges" height="380px" @pick="graphPicked = $event" />
+      <GraphCanvas v-if="graphOpen" :nodes="graphNodes" :edges="graphEdges" height="380px" @pick="graphPicked = $event" />
       <p v-if="graphPicked" class="hint">点选关系：{{ graphPicked.predicate }} · 依据：{{ graphPicked.evidence }}</p>
       <p v-else class="hint">点击图中的边可以查看支持该关系的原文片段。</p>
     </a-modal>
@@ -109,14 +110,17 @@
 import dayjs from 'dayjs'
 import { Message, Modal } from '@arco-design/web-vue'
 import DocumentQuestion from './DocumentQuestion.vue'
-import GraphCanvas from './GraphCanvas.vue'
 import type FilePreview from '@/components/FilePreview/index.vue'
 import { SessionChangedError, getSessionId } from '@/features/auth-session/access-token'
 import { useDownload } from '@/hooks'
-import { type BuildMode, type GraphEdge, type GraphNode, type TrainingDocument, deleteDocument, downloadDocument, fetchDocumentGraph, listDocuments, retryIndex, saveDocument } from '@/apis/training/documents'
+import { type BuildMode, type GraphEdge, type GraphNode, type TrainingDocument, type TrainingDocumentSummary, deleteDocument, downloadDocument, fetchDocumentGraph, fetchDocumentSummary, listDocuments, retryIndex, saveDocument } from '@/apis/training/documents'
+import { formatFileSize } from '@/utils'
 
+const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ documents: [rows: TrainingDocument[]] }>()
+const GraphCanvas = defineAsyncComponent(() => import('./GraphCanvas.vue'))
 const documents = ref<TrainingDocument[]>([])
+const summary = ref<TrainingDocumentSummary>()
 const selectedKeys = ref<(string | number)[]>([])
 const selectedDocs = computed(() => {
   const keys = new Set(selectedKeys.value)
@@ -149,11 +153,21 @@ const text = ref('')
 let poll: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let requestNumber = 0
+let summaryRequest = 0
 
 async function refresh(silent = false) {
   const sequence = ++requestNumber
   clearTimeout(poll)
-  if (!silent) loading.value = true
+  if (!silent) {
+    const summarySequence = ++summaryRequest
+    loading.value = true
+    summary.value = undefined
+    fetchDocumentSummary()
+      .then(({ data }) => {
+        if (!disposed && summarySequence === summaryRequest) summary.value = data
+      })
+      .catch(() => { /* 列表请求独立处理。 */ })
+  }
   try {
     const rows = (await listDocuments()).data
     if (disposed || sequence !== requestNumber) return
@@ -161,7 +175,9 @@ async function refresh(silent = false) {
     const visibleIds = new Set<string | number>(rows.map((doc) => doc.documentId))
     selectedKeys.value = selectedKeys.value.filter((key) => visibleIds.has(key))
     emit('documents', rows)
-    if (rows.some((doc) => doc.indexState === 'pending' || doc.graphState === 'pending')) poll = setTimeout(() => refresh(true), 2500)
+    if (props.active && rows.some((doc) => doc.indexState === 'pending' || doc.graphState === 'pending')) {
+      poll = setTimeout(() => refresh(true), 2500)
+    }
     loadFailed.value = false
   } catch {
     if (disposed || sequence !== requestNumber) return
@@ -297,6 +313,10 @@ function closeGraph() {
   graphPicked.value = undefined
 }
 
+watch(() => props.active, (active) => {
+  if (active) refresh()
+  else clearTimeout(poll)
+})
 onMounted(() => refresh())
 onBeforeUnmount(() => {
   disposed = true

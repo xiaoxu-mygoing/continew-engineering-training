@@ -19,6 +19,12 @@ const active = ref(false)
 const opening = ref(false)
 const error = ref('')
 const hint = ref('')
+const cameraErrors: Record<string, string> = {
+  NotFoundError: '未检测到摄像头，请检查设备连接和摄像头开关，再用系统相机确认能否预览。',
+  NotAllowedError: '摄像头权限未开启，请检查浏览器地址栏和系统隐私设置中的相机权限。',
+  NotReadableError: '摄像头无法读取，请关闭可能占用摄像头的应用后重试。',
+  OverconstrainedError: '摄像头不支持当前采集参数，请切换可用的摄像头。',
+}
 let timer: ReturnType<typeof setTimeout> | undefined
 let stream: MediaStream | undefined
 let generation = 0
@@ -64,7 +70,7 @@ async function start() {
     if (current !== generation) return
     stop()
     if (err instanceof DOMException) {
-      error.value = err.name === 'NotAllowedError' ? '摄像头权限未开启，请在浏览器地址栏允许使用' : '无法打开摄像头，请检查连接及占用情况'
+      error.value = cameraErrors[err.name] ?? '无法打开摄像头，请检查连接及占用情况'
     } else {
       error.value = err instanceof Error ? err.message : '摄像头不可用'
     }

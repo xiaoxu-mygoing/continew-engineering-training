@@ -31,6 +31,14 @@ databaseChangeLog:
       file: db/changelog/mysql/training_privacy.sql
   - include:
       file: db/changelog/postgresql/training_privacy.sql
+  - include:
+      file: db/changelog/mysql/training_rag_jobs.sql
+  - include:
+      file: db/changelog/postgresql/training_rag_jobs.sql
+  - include:
+      file: db/changelog/mysql/training_dashboard_index.sql
+  - include:
+      file: db/changelog/postgresql/training_dashboard_index.sql
 # PostgreSQL
 #  - include:
 #      file: db/changelog/postgresql/main_table.sql

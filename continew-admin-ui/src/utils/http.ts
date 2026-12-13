@@ -45,6 +45,8 @@ const http: AxiosInstance = axios.create({
 })
 
 interface RefreshableRequestConfig extends AxiosRequestConfig {
+  /** 后台刷新由调用者显示失败状态。 */
+  quiet?: boolean
   /** 请求发起时的认证代次，用于拒绝过期响应清除新会话。 */
   __authGeneration?: number
   /** 原请求发出时的会话，重试必须仍由该会话执行。 */
@@ -275,13 +277,14 @@ http.interceptors.response.use(
       return response
     }
 
-    handleError(msg)
+    if (!(response.config as RefreshableRequestConfig).quiet) handleError(msg)
     return Promise.reject(new Error(msg || `请求失败（${code}）`))
   },
   async (error: AxiosError) => {
-    if (error instanceof SessionChangedError) throw error
+    if (error instanceof SessionChangedError || axios.isCancel(error)) throw error
+    const quiet = (error.config as RefreshableRequestConfig | undefined)?.quiet
     if (!error.response) {
-      handleError('网络连接失败，请检查您的网络')
+      if (!quiet) handleError('网络连接失败，请检查您的网络')
       return Promise.reject(error)
     }
     const status = error.response?.status
@@ -289,7 +292,7 @@ http.interceptors.response.use(
       return retryAfterRefresh(error.config, error)
     }
     const errorMsg = StatusCodeMessage[status] || '服务器暂时未响应，请刷新页面并重试。若无法解决，请联系管理员'
-    handleError(errorMsg)
+    if (!quiet) handleError(errorMsg)
     return Promise.reject(error)
   },
 )
@@ -307,7 +310,7 @@ const requestNative = async <T = unknown>(config: AxiosRequestConfig): Promise<A
 }
 
 const createRequest = (method: string) => {
-  return <T = any>(url: string, params?: object, config?: AxiosRequestConfig): Promise<ApiRes<T>> => {
+  return <T = any>(url: string, params?: object, config?: RefreshableRequestConfig): Promise<ApiRes<T>> => {
     return request({
       method,
       url,

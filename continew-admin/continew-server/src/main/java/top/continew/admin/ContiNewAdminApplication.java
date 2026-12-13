@@ -37,6 +37,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import top.continew.rag.TrainingRagApplication;
 import top.continew.starter.core.ContiNewStarterVersion;
 import top.continew.starter.core.autoconfigure.application.ApplicationProperties;
 import top.continew.starter.extension.crud.annotation.EnableCrudApi;
@@ -67,6 +68,9 @@ public class ContiNewAdminApplication implements ApplicationRunner {
     private final ServerProperties serverProperties;
 
     public static void main(String[] args) {
+        if (TrainingRagApplication.launch(args)) {
+            return;
+        }
         SpringApplication application = new SpringApplication(ContiNewAdminApplication.class);
         application.setDefaultProperties(
             MapUtil.of("continew-starter.version", ContiNewStarterVersion.VERSION));
